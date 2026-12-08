@@ -1,0 +1,60 @@
+name: paygate
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"        # 5433 so it never clashes with your local PostgreSQL on 5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  merchant-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: merchant-service
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: paygate_merchant
+      DB_USER: paygate
+      DB_PASSWORD: paygate
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:?set API_KEY_PEPPER in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Not published to the host on purpose: only the gateway can reach it.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: api-gateway
+    environment:
+      MERCHANT_SERVICE_URL: http://merchant-service:8081
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+    ports:
+      - "8080:8080"
+    depends_on:
+      merchant-service:
+        condition: service_healthy
+
+volumes:
+  pgdata:
