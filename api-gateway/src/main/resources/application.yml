@@ -1,0 +1,27 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=X-Request-Id, RETAIN_FIRST
+      routes:
+        - id: merchant-service
+          uri: ${MERCHANT_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/v1/merchants/**
+
+paygate:
+  security:
+    internal-token: ${INTERNAL_TOKEN:dev-internal-token-change-me-32chars}
+  services:
+    merchant-url: ${MERCHANT_SERVICE_URL:http://localhost:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
