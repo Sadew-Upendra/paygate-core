@@ -19,3 +19,39 @@ Errors use RFC 7807 (`application/problem+json`) with `code` and `requestId`.
 curl -X POST http://localhost:8080/v1/merchants -H "Content-Type: application/json" \
   -d '{"businessName":"Acme Ltd","email":"owner@acme.test","country":"LK"}'
 ```
+
+## Payments
+
+All payment endpoints need `Authorization: Bearer <secret key>`. Amounts are integers in minor units (1500 = 15.00).
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | /v1/payments | Requires `Idempotency-Key`. Authorizes, and captures too when `captureMethod` is `AUTOMATIC` (default). Returns 201 |
+| POST | /v1/payments/{id}/capture | Optional `Idempotency-Key`. AUTHORIZED -> CAPTURED |
+| POST | /v1/payments/{id}/void | Optional `Idempotency-Key`. AUTHORIZED -> VOIDED |
+| GET | /v1/payments/{id} | Fetch one |
+| GET | /v1/payments/{id}/events | Status timeline |
+| GET | /v1/payments?page=0&size=20 | Newest first, max size 100 |
+
+Request body for create:
+```json
+{ "amount": 2500, "currency": "USD", "paymentMethod": "tok_visa",
+  "captureMethod": "MANUAL", "description": "Order 1042" }
+```
+
+A declined card still returns **201** with `"status": "DECLINED"` and a `failureCode`. Inspect `status`, not just the HTTP code.
+
+### Test tokens
+| Token | Result |
+|---|---|
+| tok_visa, tok_mastercard, tok_amex | Approved |
+| tok_declined | DECLINED `card_declined` |
+| tok_insufficient_funds | DECLINED `insufficient_funds` |
+| tok_expired | DECLINED `expired_card` |
+| tok_timeout | FAILED `acquirer_unavailable` |
+
+### Idempotency
+Same key + same body replays the first response with header `Idempotent-Replayed: true` (kept 24h). Same key + different body returns 422 `idempotency_key_reuse`. Same key while the first request is still running returns 409 `request_in_progress`.
+
+### Extra error codes
+`invalid_idempotency_key` 400, `unsupported_currency` 400, `invalid_state` 409, `concurrent_update` 409, `acquirer_unavailable` 503.

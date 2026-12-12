@@ -34,3 +34,24 @@ Each service owns its schema and migrations. No service reads another service's 
 
 ## Planned services
 payment-service, token-vault, ledger-service, webhook-service, fraud-service, acquirer-simulator, with Kafka for events and Redis for caching and idempotency.
+
+## Payment state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> CREATED
+    CREATED --> AUTHORIZED: acquirer approves
+    CREATED --> DECLINED: acquirer declines
+    CREATED --> FAILED: acquirer unreachable
+    AUTHORIZED --> CAPTURED: capture (or automatic)
+    AUTHORIZED --> VOIDED: void
+    CAPTURED --> [*]
+    VOIDED --> [*]
+    DECLINED --> [*]
+    FAILED --> [*]
+```
+
+Every transition writes a `payment_events` row. Phase 5 turns these into webhook deliveries via the outbox pattern.
+
+## payment-service (port 8082, internal)
+PostgreSQL `paygate_payment` for payments and events, Redis for idempotency keys. Calls an `AcquirerClient` (stub now, acquirer-simulator service in Phase 3).
