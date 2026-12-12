@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-10
 ### Added
 - Maven multi-module microservice skeleton (common, merchant-service, api-gateway)
 - Merchant onboarding and API key lifecycle (create, list, revoke)
