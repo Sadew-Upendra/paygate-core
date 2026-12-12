@@ -13,7 +13,7 @@
 
   <groupId>com.paygate</groupId>
   <artifactId>paygate-core</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0</version>
   <packaging>pom</packaging>
   <name>paygate-core</name>
 
