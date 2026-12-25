@@ -12,16 +12,20 @@ class PaymentStatusTest {
     void validTransitions() {
         assertTrue(CREATED.canTransitionTo(AUTHORIZED));
         assertTrue(CREATED.canTransitionTo(DECLINED));
-        assertTrue(AUTHORIZED.canTransitionTo(CAPTURED));
-        assertTrue(AUTHORIZED.canTransitionTo(VOIDED));
+        assertTrue(AUTHORIZED.canTransitionTo(CAPTURING));
+        assertTrue(CAPTURING.canTransitionTo(CAPTURED));
+        assertTrue(CAPTURING.canTransitionTo(AUTHORIZED));   // revert after acquirer failure
+        assertTrue(AUTHORIZED.canTransitionTo(VOIDING));
+        assertTrue(VOIDING.canTransitionTo(VOIDED));
     }
 
     @Test
     void invalidTransitions() {
-        assertFalse(CAPTURED.canTransitionTo(VOIDED));
-        assertFalse(VOIDED.canTransitionTo(CAPTURED));
+        assertFalse(AUTHORIZED.canTransitionTo(CAPTURED));   // must pass through CAPTURING
+        assertFalse(CAPTURED.canTransitionTo(VOIDING));
+        assertFalse(VOIDED.canTransitionTo(CAPTURING));
         assertFalse(DECLINED.canTransitionTo(AUTHORIZED));
-        assertFalse(CREATED.canTransitionTo(CAPTURED));
+        assertFalse(CREATED.canTransitionTo(CAPTURING));
     }
 
     @Test
