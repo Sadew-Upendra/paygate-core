@@ -24,7 +24,7 @@ See the run guide. Services: `api-gateway` (8080), `merchant-service` (8081).
 
 - ✅ **Phase 1:** Core skeleton, merchant setup, and API keys
 - ✅ **Phase 2:** Payment processing, state transitions, and Redis caching
-- ⏳ **Phase 3:** Token vault and bank simulator
+- ✅ **Phase 3:** Token vault and bank simulator
 - ⏳ **Phase 4:** Ledger tracking and refunds
 - ⏳ **Phase 5:** Webhooks, Kafka events, and outbox pattern
 - ⏳ **Phase 6:** Fraud detection, monitoring tools, and load testing

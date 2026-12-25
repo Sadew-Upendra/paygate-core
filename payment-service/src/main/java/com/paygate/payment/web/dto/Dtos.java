@@ -14,7 +14,7 @@ public final class Dtos {
             @Min(1) @Max(99_999_999) long amount,
             @NotBlank @Pattern(regexp = "^[A-Za-z]{3}$", message = "must be a 3-letter currency code")
             String currency,
-            @NotBlank @Pattern(regexp = "^tok_[a-z_]{2,40}$", message = "must be a test token like tok_visa")
+            @NotBlank @Pattern(regexp = "^tok_[A-Za-z0-9_]{2,64}$", message = "must be a token from POST /v1/tokens")
             String paymentMethod,
             @Size(max = 255) String description,
             CaptureMethod captureMethod) {}

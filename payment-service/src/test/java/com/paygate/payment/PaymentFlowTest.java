@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "paygate.acquirer.mode=stub")
 @AutoConfigureMockMvc
 @Testcontainers
 class PaymentFlowTest {
@@ -81,7 +81,7 @@ class PaymentFlowTest {
         JsonNode events = mapper.readTree(mvc.perform(get("/v1/payments/" + id + "/events")
                         .header("X-Internal-Token", TOKEN).header("X-Merchant-Id", merchant.toString()))
                 .andReturn().getResponse().getContentAsString());
-        assertEquals(3, events.size());   // created, authorized, captured
+        assertEquals(4, events.size());   // created, authorized, capture started, captured
     }
 
     @Test

@@ -27,6 +27,11 @@ paygate:
   idempotency:
     ttl: 24h
     lock-ttl: 60s
+  acquirer:
+    mode: http
+    base-url: ${ACQUIRER_BASE_URL:http://localhost:8084}
+    connect-timeout: 1s
+    read-timeout: 3s
 
 management:
   endpoints:

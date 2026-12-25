@@ -1,12 +1,14 @@
 # Architecture
 
-## Services (Phase 1)
+## Services
 
 | Service | Port | Responsibility |
 |---|---|---|
 | api-gateway | 8080 | Single public entry point, API key authentication, request ID, routing |
 | merchant-service | 8081 (internal) | Merchants, API keys, key verification |
 | PostgreSQL | 5432 / 5433 | One database per service (`paygate_merchant`) |
+| token-vault | 8083 (internal) | Tokenization, AES-256-GCM envelope encryption |
+| acquirer-simulator | 8084 (internal) | Fake bank: authorize/capture/void by test card |
 
 ## Request flow
 
@@ -55,3 +57,41 @@ Every transition writes a `payment_events` row. Phase 5 turns these into webhook
 
 ## payment-service (port 8082, internal)
 PostgreSQL `paygate_payment` for payments and events, Redis for idempotency keys. Calls an `AcquirerClient` (stub now, acquirer-simulator service in Phase 3).
+
+## Payment flow 
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as api-gateway
+    participant P as payment-service
+    participant A as acquirer-simulator
+    participant V as token-vault
+    C->>G: POST /v1/tokens (card)
+    G->>V: tokenize (PAN encrypted at rest)
+    V-->>C: tok_...
+    C->>G: POST /v1/payments (token)
+    G->>P: create (X-Merchant-Id)
+    P->>A: authorize(token, merchantId)
+    A->>V: detokenize (internal)
+    V-->>A: card
+    A-->>P: approved / declined
+    P-->>C: payment (AUTHORIZED / CAPTURED / DECLINED)
+```
+
+The card number only ever travels between the vault and the simulator. payment-service never sees it.
+
+## Updated state machine
+```mermaid
+stateDiagram-v2
+    [*] --> CREATED
+    CREATED --> AUTHORIZED
+    CREATED --> DECLINED
+    CREATED --> FAILED
+    AUTHORIZED --> CAPTURING
+    CAPTURING --> CAPTURED
+    CAPTURING --> AUTHORIZED: acquirer failed
+    AUTHORIZED --> VOIDING
+    VOIDING --> VOIDED
+    VOIDING --> AUTHORIZED: acquirer failed
+```

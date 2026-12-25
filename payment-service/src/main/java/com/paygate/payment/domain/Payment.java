@@ -91,7 +91,6 @@ public class Payment {
     public void authorize(String acquirerReference) {
         moveTo(PaymentStatus.AUTHORIZED);
         this.acquirerReference = acquirerReference;
-        this.authorizedAt = updatedAt;
     }
 
     public void decline(String code, String message) {
@@ -106,22 +105,18 @@ public class Payment {
         this.failureMessage = message;
     }
 
-    public void capture() {
-        moveTo(PaymentStatus.CAPTURED);
-        this.capturedAt = updatedAt;
-    }
-
-    public void voidAuthorization() {
-        moveTo(PaymentStatus.VOIDED);
-        this.voidedAt = updatedAt;
-    }
-
-    private void moveTo(PaymentStatus next) {
+    public void moveTo(PaymentStatus next) {
         if (!status.canTransitionTo(next)) {
             throw ApiException.conflict("invalid_state",
                     "Cannot change payment from %s to %s.".formatted(status, next));
         }
         this.status = next;
         this.updatedAt = Instant.now();
+        switch (next) {
+            case AUTHORIZED -> this.authorizedAt = (authorizedAt == null) ? updatedAt : authorizedAt;
+            case CAPTURED -> this.capturedAt = updatedAt;
+            case VOIDED -> this.voidedAt = updatedAt;
+            default -> { }
+        }
     }
 }

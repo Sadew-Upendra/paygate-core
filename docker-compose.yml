@@ -19,7 +19,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6380:6379"        # 6380 on the host to avoid clashing with any local Redis
+      - "6380:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -50,6 +50,50 @@ services:
       retries: 10
       start_period: 40s
 
+  token-vault:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: token-vault
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: paygate_vault
+      DB_USER: paygate
+      DB_PASSWORD: paygate
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?set VAULT_MASTER_KEY in .env}
+      VAULT_FINGERPRINT_KEY: ${VAULT_FINGERPRINT_KEY:?set VAULT_FINGERPRINT_KEY in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
+
+  acquirer-simulator:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: acquirer-simulator
+    environment:
+      VAULT_BASE_URL: http://token-vault:8083
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+    depends_on:
+      token-vault:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
   payment-service:
     build:
       context: .
@@ -64,11 +108,14 @@ services:
       DB_PASSWORD: paygate
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      ACQUIRER_BASE_URL: http://acquirer-simulator:8084
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      acquirer-simulator:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep -q UP"]
@@ -86,6 +133,7 @@ services:
     environment:
       MERCHANT_SERVICE_URL: http://merchant-service:8081
       PAYMENT_SERVICE_URL: http://payment-service:8082
+      TOKEN_VAULT_URL: http://token-vault:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
     ports:
       - "8080:8080"
@@ -93,6 +141,8 @@ services:
       merchant-service:
         condition: service_healthy
       payment-service:
+        condition: service_healthy
+      token-vault:
         condition: service_healthy
 
 volumes:
