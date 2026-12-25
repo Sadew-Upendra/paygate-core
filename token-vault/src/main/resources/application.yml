@@ -1,0 +1,49 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: token-vault
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:paygate_vault}
+    username: ${DB_USER:paygate}
+    password: ${DB_PASSWORD:paygate}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+
+paygate:
+  security:
+    internal-token: ${INTERNAL_TOKEN:dev-internal-token-change-me-32chars}
+  vault:
+    # Dev-only default keys. Real values come from environment variables.
+    master-key: ${VAULT_MASTER_KEY:ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcyEhISE=}
+    key-version: 1
+    fingerprint-key: ${VAULT_FINGERPRINT_KEY:dev-fingerprint-key-change-me-32chars}
+    allowed-test-cards:
+      - "4242424242424242"
+      - "5555555555554444"
+      - "378282246310005"
+      - "4000000000000002"
+      - "4000000000009995"
+      - "4000000000000069"
+      - "4000000000000341"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name},%X{requestId:-}]"
