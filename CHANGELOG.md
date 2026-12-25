@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] - Unreleased
+### Added
+- token-vault: card tokenization, AES-256-GCM envelope encryption, test-card allowlist
+- acquirer-simulator: deterministic approve/decline/timeout behavior by test card
+- payment-service: HTTP acquirer client with timeouts and retries, CAPTURING/VOIDING states
+- Gateway route for /v1/tokens, vault and simulator in Docker Compose
+### Changed
+- paymentMethod is now a vault token (stub tokens only with paygate.acquirer.mode=stub)
+
 ## [0.2.0] - 2026-12-13
 ### Added
 - payment-service: create/authorize, capture, void, list, event timeline
