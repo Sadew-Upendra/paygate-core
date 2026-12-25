@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-25
 ### Added
 - token-vault: card tokenization, AES-256-GCM envelope encryption, test-card allowlist
 - acquirer-simulator: deterministic approve/decline/timeout behavior by test card
