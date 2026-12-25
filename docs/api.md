@@ -1,4 +1,4 @@
-# API Reference (Phase 1)
+# API Reference (Phase 1 to 3)
 
 Base URL: `http://localhost:8080`. Auth: `Authorization: Bearer <secret key>`.
 Errors use RFC 7807 (`application/problem+json`) with `code` and `requestId`.
@@ -55,3 +55,29 @@ Same key + same body replays the first response with header `Idempotent-Replayed
 
 ### Extra error codes
 `invalid_idempotency_key` 400, `unsupported_currency` 400, `invalid_state` 409, `concurrent_update` 409, `acquirer_unavailable` 503.
+
+## Tokens
+
+Tokenize a **test card** first, then pay with the returned token. Card numbers are never stored in plain text and never returned.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | /v1/tokens | Body: `number`, `expMonth`, `expYear`, optional `cvc` (validated, not stored). Returns `id` (`tok_...`), `brand`, `last4`, `fingerprint` |
+| GET | /v1/tokens/{id} | Metadata only |
+| DELETE | /v1/tokens/{id} | Removes the stored card |
+
+Tokens belong to the merchant that created them. Using someone else's token fails with `invalid_payment_method`.
+Errors: `invalid_card_number` 400, `test_cards_only` 400, `invalid_expiry` 400.
+Tokenization currently uses the secret key, so call it from your server. Publishable keys for browser use are a later phase.
+
+### Test cards
+| Number | Outcome |
+|---|---|
+| 4242 4242 4242 4242 / 5555 5555 5555 4444 / 3782 822463 10005 | Approved |
+| 4000 0000 0000 0002 | DECLINED `card_declined` |
+| 4000 0000 0000 9995 | DECLINED `insufficient_funds` |
+| 4000 0000 0000 0069 | DECLINED `expired_card` |
+| 4000 0000 0000 0341 | FAILED `acquirer_unavailable` (acquirer timeout) |
+
+### New payment statuses
+`CAPTURING` and `VOIDING` are transient. A second capture while one is running returns 409 `operation_in_progress`.

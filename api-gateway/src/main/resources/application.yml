@@ -6,6 +6,8 @@ spring:
     name: api-gateway
   cloud:
     gateway:
+      httpclient:
+        response-timeout: 15s
       default-filters:
         - DedupeResponseHeader=X-Request-Id, RETAIN_FIRST
       routes:
@@ -17,6 +19,10 @@ spring:
           uri: ${PAYMENT_SERVICE_URL:http://localhost:8082}
           predicates:
             - Path=/v1/payments/**
+        - id: token-vault
+          uri: ${TOKEN_VAULT_URL:http://localhost:8083}
+          predicates:
+            - Path=/v1/tokens/**
 
 paygate:
   security:

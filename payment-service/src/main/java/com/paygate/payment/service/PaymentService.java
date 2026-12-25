@@ -15,14 +15,21 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * The acquirer is never called while a database transaction is open:
+ * short transaction -> network call -> short transaction.
+ */
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
+
+    private enum Op { CAPTURE, VOID }
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     private static final Set<String> CURRENCIES = Set.of("USD", "EUR", "GBP", "LKR");
@@ -30,72 +37,67 @@ public class PaymentService {
     private final PaymentRepository payments;
     private final PaymentEventRepository events;
     private final AcquirerClient acquirer;
+    private final TransactionTemplate tx;
 
-    /** Create + authorize (+ capture when captureMethod is AUTOMATIC) in one transaction. */
-    @Transactional
     public Payment create(UUID merchantId, String idempotencyKey, CreatePaymentRequest req) {
         String currency = req.currency().toUpperCase();
         if (!CURRENCIES.contains(currency)) {
-            throw ApiException.badRequest("unsupported_currency",
-                    "Supported currencies: " + String.join(", ", new java.util.TreeSet<>(CURRENCIES)));
+            throw ApiException.badRequest("unsupported_currency", "Supported currencies: EUR, GBP, LKR, USD");
         }
         CaptureMethod method = req.captureMethod() == null ? CaptureMethod.AUTOMATIC : req.captureMethod();
 
-        Payment p = payments.save(Payment.create(merchantId, req.amount(), currency, method,
-                req.paymentMethod(), req.description(), idempotencyKey));
-        record(p, null, "payment created");
+        // 1) persist the payment intent
+        UUID id = tx.execute(status -> {
+            Payment p = payments.save(Payment.create(merchantId, req.amount(), currency, method,
+                    req.paymentMethod(), req.description(), idempotencyKey));
+            record(p, null, "payment created");
+            return p.getId();
+        });
 
+        // 2) ask the acquirer, with no database transaction open
+        AcquirerResult result = null;
+        boolean unavailable = false;
         try {
-            AcquirerResult result = acquirer.authorize(p.getPaymentMethod(), p.getAmount(), currency);
-            PaymentStatus from = p.getStatus();
-            if (result.approved()) {
-                p.authorize(result.reference());
-                record(p, from, "authorized");
-                if (method == CaptureMethod.AUTOMATIC) {
-                    autoCapture(p);
-                }
-            } else {
-                p.decline(result.declineCode(), result.declineMessage());
-                record(p, from, "declined: " + result.declineCode());
-            }
+            result = acquirer.authorize(merchantId, req.paymentMethod(), req.amount(), currency);
         } catch (AcquirerUnavailableException e) {
+            unavailable = true;
+            log.warn("Authorize failed for payment {}: {}", id, e.getMessage());
+        }
+
+        // 3) record the outcome
+        final AcquirerResult outcome = result;
+        final boolean down = unavailable;
+        tx.executeWithoutResult(status -> {
+            Payment p = lock(merchantId, id);
             PaymentStatus from = p.getStatus();
-            p.fail("acquirer_unavailable", "The payment network did not respond.");
-            record(p, from, "failed: acquirer unavailable");
+            if (down) {
+                p.fail("acquirer_unavailable", "The payment network did not respond.");
+                record(p, from, "failed: acquirer unavailable");
+            } else if (outcome.approved()) {
+                p.authorize(outcome.reference());
+                record(p, from, "authorized");
+            } else {
+                p.decline(outcome.declineCode(), outcome.declineMessage());
+                record(p, from, "declined: " + outcome.declineCode());
+            }
+        });
+
+        if (!down && outcome.approved() && method == CaptureMethod.AUTOMATIC) {
+            try {
+                capture(merchantId, id);
+            } catch (AcquirerUnavailableException e) {
+                log.warn("Auto-capture failed for payment {}; it stays AUTHORIZED", id);
+            }
         }
-        return p;
+        return payments.findByIdAndMerchantId(id, merchantId).orElseThrow();
     }
 
-    @Transactional
     public Payment capture(UUID merchantId, UUID id) {
-        Payment p = lock(merchantId, id);
-        if (p.getStatus() == PaymentStatus.CAPTURED) {
-            return p;   // naturally idempotent
-        }
-        if (p.getStatus() != PaymentStatus.AUTHORIZED) {
-            throw ApiException.conflict("invalid_state", "Only AUTHORIZED payments can be captured.");
-        }
-        acquirer.capture(p.getAcquirerReference(), p.getAmount());
-        PaymentStatus from = p.getStatus();
-        p.capture();
-        record(p, from, "captured");
-        return p;
+        return twoPhase(merchantId, id, Op.CAPTURE);
     }
 
-    @Transactional
     public Payment voidPayment(UUID merchantId, UUID id) {
-        Payment p = lock(merchantId, id);
-        if (p.getStatus() == PaymentStatus.VOIDED) {
-            return p;
-        }
-        if (p.getStatus() != PaymentStatus.AUTHORIZED) {
-            throw ApiException.conflict("invalid_state", "Only AUTHORIZED payments can be voided.");
-        }
-        acquirer.voidAuthorization(p.getAcquirerReference());
-        PaymentStatus from = p.getStatus();
-        p.voidAuthorization();
-        record(p, from, "voided");
-        return p;
+        return twoPhase(merchantId, id, Op.VOID);
     }
 
     @Transactional(readOnly = true)
@@ -116,16 +118,59 @@ public class PaymentService {
         return events.findByPaymentIdOrderByCreatedAtAsc(p.getId());
     }
 
-    private void autoCapture(Payment p) {
-        try {
-            acquirer.capture(p.getAcquirerReference(), p.getAmount());
+    /** AUTHORIZED -> (CAPTURING|VOIDING) -> acquirer call -> (CAPTURED|VOIDED), or back to AUTHORIZED on failure. */
+    private Payment twoPhase(UUID merchantId, UUID id, Op op) {
+        PaymentStatus busy = op == Op.CAPTURE ? PaymentStatus.CAPTURING : PaymentStatus.VOIDING;
+        PaymentStatus done = op == Op.CAPTURE ? PaymentStatus.CAPTURED : PaymentStatus.VOIDED;
+        String verb = op == Op.CAPTURE ? "captured" : "voided";
+
+        // phase 1: claim the payment (row lock, short transaction)
+        Payment started = tx.execute(status -> {
+            Payment p = lock(merchantId, id);
+            if (p.getStatus() == done) {
+                return p;   // naturally idempotent
+            }
+            if (p.getStatus() == busy) {
+                throw ApiException.conflict("operation_in_progress",
+                        "This payment is already being " + verb + ".");
+            }
+            if (p.getStatus() != PaymentStatus.AUTHORIZED) {
+                throw ApiException.conflict("invalid_state", "Only AUTHORIZED payments can be " + verb + ".");
+            }
             PaymentStatus from = p.getStatus();
-            p.capture();
-            record(p, from, "auto-captured");
-        } catch (AcquirerUnavailableException e) {
-            log.warn("Auto-capture failed for payment {}", p.getId());
-            record(p, p.getStatus(), "auto-capture failed, capture manually");
+            p.moveTo(busy);
+            record(p, from, op.name().toLowerCase() + " started");
+            return p;
+        });
+        if (started.getStatus() == done) {
+            return started;
         }
+
+        // acquirer call, no transaction open
+        try {
+            if (op == Op.CAPTURE) {
+                acquirer.capture(started.getAcquirerReference(), started.getAmount());
+            } else {
+                acquirer.voidAuthorization(started.getAcquirerReference());
+            }
+        } catch (AcquirerUnavailableException e) {
+            tx.executeWithoutResult(status -> {
+                Payment p = lock(merchantId, id);
+                PaymentStatus from = p.getStatus();
+                p.moveTo(PaymentStatus.AUTHORIZED);
+                record(p, from, op.name().toLowerCase() + " failed, reverted: acquirer unavailable");
+            });
+            throw e;
+        }
+
+        // phase 2: finish
+        return tx.execute(status -> {
+            Payment p = lock(merchantId, id);
+            PaymentStatus from = p.getStatus();
+            p.moveTo(done);
+            record(p, from, verb);
+            return p;
+        });
     }
 
     private Payment lock(UUID merchantId, UUID id) {

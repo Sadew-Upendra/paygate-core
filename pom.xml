@@ -26,7 +26,9 @@
   <modules>
     <module>common</module>
     <module>merchant-service</module>
+    <module>token-vault</module>
     <module>payment-service</module>
+    <module>acquirer-simulator</module>
     <module>api-gateway</module>
   </modules>
 

@@ -2,18 +2,20 @@ package com.paygate.payment.acquirer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
 /** Phase 2 stand-in. Phase 3 replaces it with an HTTP client for the acquirer-simulator service. */
 @Component
+@ConditionalOnProperty(name = "paygate.acquirer.mode", havingValue = "stub")
 public class StubAcquirer implements AcquirerClient {
 
     private static final Logger log = LoggerFactory.getLogger(StubAcquirer.class);
 
     @Override
-    public AcquirerResult authorize(String paymentMethod, long amount, String currency) {
+    public AcquirerResult authorize(UUID merchantId, String paymentMethod, long amount, String currency) {
         return switch (paymentMethod) {
             case "tok_visa", "tok_mastercard", "tok_amex" ->
                     AcquirerResult.approved("stub_" + UUID.randomUUID().toString().substring(0, 12));
