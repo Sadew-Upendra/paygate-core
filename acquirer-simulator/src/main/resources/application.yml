@@ -1,0 +1,28 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: acquirer-simulator
+
+paygate:
+  security:
+    internal-token: ${INTERNAL_TOKEN:dev-internal-token-change-me-32chars}
+  vault:
+    base-url: ${VAULT_BASE_URL:http://localhost:8083}
+  simulator:
+    timeout-delay: 10s     # how long the "timeout" test card hangs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name},%X{requestId:-}]"
