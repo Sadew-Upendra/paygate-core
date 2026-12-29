@@ -38,4 +38,14 @@ public final class Dtos {
     }
 
     public record ListResponse<T>(List<T> data, int page, int size, long total) {}
+
+    public record CreateRefundRequest(@Min(1) @Max(99_999_999) Long amount, @Size(max = 255) String reason) {}
+
+    public record RefundResponse(UUID id, UUID paymentId, long amount, String currency, RefundStatus status,
+                                 String reason, String failureMessage, Instant createdAt) {
+        public static RefundResponse from(Refund r) {
+            return new RefundResponse(r.getId(), r.getPaymentId(), r.getAmount(), r.getCurrency(), r.getStatus(),
+                    r.getReason(), r.getFailureMessage(), r.getCreatedAt());
+        }
+    }
 }

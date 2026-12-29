@@ -32,6 +32,11 @@ paygate:
     base-url: ${ACQUIRER_BASE_URL:http://localhost:8084}
     connect-timeout: 1s
     read-timeout: 3s
+  ledger:
+    base-url: ${LEDGER_BASE_URL:http://localhost:8085}
+  outbox:
+    enabled: true
+    poll-interval: 1000     # ms
 
 management:
   endpoints:

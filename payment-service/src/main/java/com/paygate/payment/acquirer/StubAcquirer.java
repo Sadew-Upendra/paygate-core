@@ -41,4 +41,9 @@ public class StubAcquirer implements AcquirerClient {
     public void voidAuthorization(String acquirerReference) {
         log.debug("stub void {}", acquirerReference);
     }
+
+    @Override
+    public void refund(String acquirerReference, long amount, String refundId) {
+        log.debug("stub refund {} amount={} refundId={}", acquirerReference, amount, refundId);
+    }
 }
