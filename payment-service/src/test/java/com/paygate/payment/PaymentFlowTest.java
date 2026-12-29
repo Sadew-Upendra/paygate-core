@@ -14,6 +14,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.UUID;
 
@@ -23,7 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "paygate.acquirer.mode=stub")
+@SpringBootTest(properties = {"paygate.acquirer.mode=stub", "paygate.outbox.enabled=false"})
 @AutoConfigureMockMvc
 @Testcontainers
 class PaymentFlowTest {
@@ -40,6 +41,7 @@ class PaymentFlowTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate jdbc;
 
     private MockHttpServletRequestBuilder request(UUID merchant, String path, String key, String body) {
         MockHttpServletRequestBuilder b = post(path)
@@ -63,6 +65,13 @@ class PaymentFlowTest {
 
     private String newKey() {
         return "key-" + UUID.randomUUID();
+    }
+
+    private String paymentStatus(UUID merchant, String id) throws Exception {
+        String res = mvc.perform(get("/v1/payments/" + id)
+                        .header("X-Internal-Token", TOKEN).header("X-Merchant-Id", merchant.toString()))
+                .andReturn().getResponse().getContentAsString();
+        return mapper.readTree(res).get("status").asText();
     }
 
     @Test
@@ -130,5 +139,52 @@ class PaymentFlowTest {
     void acquirerTimeoutMarksPaymentFailed() throws Exception {
         JsonNode p = json(request(UUID.randomUUID(), "/v1/payments", newKey(), body(700, "tok_timeout", "AUTOMATIC")), 201);
         assertEquals("FAILED", p.get("status").asText());
+    }
+
+    @Test
+    void partialThenFullRefundAndOutboxEvents() throws Exception {
+        UUID merchant = UUID.randomUUID();
+        JsonNode p = json(request(merchant, "/v1/payments", newKey(), body(5000, "tok_visa", "AUTOMATIC")), 201);
+        String id = p.get("id").asText();
+        String refundsPath = "/v1/payments/" + id + "/refunds";
+
+        JsonNode r1 = json(request(merchant, refundsPath, newKey(), "{\"amount\":1500,\"reason\":\"damaged\"}"), 201);
+        assertEquals("SUCCEEDED", r1.get("status").asText());
+        assertEquals("PARTIALLY_REFUNDED", paymentStatus(merchant, id));
+
+        mvc.perform(request(merchant, refundsPath, newKey(), "{\"amount\":4000}"))
+                .andExpect(status().isBadRequest());   // only 3500 left
+
+        JsonNode r2 = json(request(merchant, refundsPath, newKey(), null), 201);   // empty body = refund the rest
+        assertEquals(3500, r2.get("amount").asLong());
+        assertEquals("REFUNDED", paymentStatus(merchant, id));
+
+        // one capture event + two refund events waiting for the ledger
+        Integer events = jdbc.queryForObject("select count(*) from outbox_events where aggregate_id = ?",
+                Integer.class, UUID.fromString(id));
+        assertEquals(3, events);
+    }
+
+    @Test
+    void cannotRefundAnUncapturedPayment() throws Exception {
+        UUID merchant = UUID.randomUUID();
+        JsonNode p = json(request(merchant, "/v1/payments", newKey(), body(1000, "tok_visa", "MANUAL")), 201);
+        mvc.perform(request(merchant, "/v1/payments/" + p.get("id").asText() + "/refunds", newKey(), null))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void refundIsIdempotent() throws Exception {
+        UUID merchant = UUID.randomUUID();
+        JsonNode p = json(request(merchant, "/v1/payments", newKey(), body(2000, "tok_visa", "AUTOMATIC")), 201);
+        String path = "/v1/payments/" + p.get("id").asText() + "/refunds";
+        String key = newKey();
+
+        JsonNode first = json(request(merchant, path, key, "{\"amount\":500}"), 201);
+        String replay = mvc.perform(request(merchant, path, key, "{\"amount\":500}"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(first.get("id").asText(), mapper.readTree(replay).get("id").asText());
     }
 }
