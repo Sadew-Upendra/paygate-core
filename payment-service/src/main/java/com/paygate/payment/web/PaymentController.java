@@ -4,6 +4,7 @@ import com.paygate.common.ApiHeaders;
 import com.paygate.payment.domain.Payment;
 import com.paygate.payment.idempotency.IdempotencyService;
 import com.paygate.payment.service.PaymentService;
+import com.paygate.payment.service.RefundService;
 import com.paygate.payment.web.dto.Dtos.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,7 @@ public class PaymentController {
 
     private final PaymentService payments;
     private final IdempotencyService idempotency;
+    private final RefundService refunds;
 
     @PostMapping
     public ResponseEntity<PaymentResponse> create(
@@ -60,6 +62,26 @@ public class PaymentController {
         return respond(result);
     }
 
+    @PostMapping("/{id}/refunds")
+    public ResponseEntity<RefundResponse> refund(
+            @RequestHeader(ApiHeaders.MERCHANT_ID) UUID merchantId,
+            @RequestHeader(value = IDEMPOTENCY_KEY, required = false) String keyHeader,
+            @PathVariable UUID id,
+            @Valid @RequestBody(required = false) CreateRefundRequest request) {
+        String key = idempotency.requireKey(keyHeader);
+        CreateRefundRequest body = request == null ? new CreateRefundRequest(null, null) : request;
+        var result = idempotency.execute(merchantId, key, idempotency.fingerprint("refund:" + id, body), 201,
+                RefundResponse.class,
+                () -> RefundResponse.from(refunds.create(merchantId, id, key, body)));
+        return respond(result);
+    }
+
+    @GetMapping("/{id}/refunds")
+    public List<RefundResponse> listRefunds(@RequestHeader(ApiHeaders.MERCHANT_ID) UUID merchantId,
+                                            @PathVariable UUID id) {
+        return refunds.list(merchantId, id).stream().map(RefundResponse::from).toList();
+    }
+
     @GetMapping("/{id}")
     public PaymentResponse get(@RequestHeader(ApiHeaders.MERCHANT_ID) UUID merchantId, @PathVariable UUID id) {
         return PaymentResponse.from(payments.get(merchantId, id));
@@ -80,7 +102,7 @@ public class PaymentController {
         return new ListResponse<>(data, result.getNumber(), result.getSize(), result.getTotalElements());
     }
 
-    private ResponseEntity<PaymentResponse> respond(IdempotencyService.Result<PaymentResponse> result) {
+    private <T> ResponseEntity<T> respond(IdempotencyService.Result<T> result) {
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
         if (result.replayed()) {
             builder.header("Idempotent-Replayed", "true");

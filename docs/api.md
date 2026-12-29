@@ -1,4 +1,4 @@
-# API Reference (Phase 1 to 3)
+# API Reference
 
 Base URL: `http://localhost:8080`. Auth: `Authorization: Bearer <secret key>`.
 Errors use RFC 7807 (`application/problem+json`) with `code` and `requestId`.
@@ -81,3 +81,28 @@ Tokenization currently uses the secret key, so call it from your server. Publish
 
 ### New payment statuses
 `CAPTURING` and `VOIDING` are transient. A second capture while one is running returns 409 `operation_in_progress`.
+
+## Refunds
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | /v1/payments/{id}/refunds | Requires `Idempotency-Key`. Body `{ "amount": 1500, "reason": "..." }`; an empty body refunds the full remaining amount. Returns 201 |
+| GET | /v1/payments/{id}/refunds | List refunds of a payment |
+
+Only `CAPTURED` or `PARTIALLY_REFUNDED` payments can be refunded. A payment becomes `PARTIALLY_REFUNDED`, then `REFUNDED` when everything is returned.
+Errors: `refund_exceeds_remaining` 400, `nothing_to_refund` 400, `invalid_state` 409, `acquirer_unavailable` 503.
+Processing fees are not refunded.
+
+## Ledger and settlements
+
+Amounts are in minor units. The ledger is fed asynchronously (usually within 1-2 seconds of a capture or refund).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | /v1/ledger/balance?currency=USD | `merchantPayable`: captured net of fees, minus refunds |
+| GET | /v1/ledger/entries?page=0&size=20 | Journal entries with their debit/credit lines |
+| GET | /v1/settlements?from=YYYY-MM-DD&to=YYYY-MM-DD&currency=USD | Per-day report (UTC). Defaults to the last 30 days |
+| GET | /v1/settlements/report.csv | Same data as CSV |
+
+Report columns: `captures, gross, refunds, refunded, fees, net` where `net = gross - fees - refunded`.
+Fee: 2.90% (rounded half-up) + 30 minor units, never more than the payment amount.

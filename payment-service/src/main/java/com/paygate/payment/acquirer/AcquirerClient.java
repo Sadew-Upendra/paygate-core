@@ -8,4 +8,6 @@ public interface AcquirerClient {
     void capture(String acquirerReference, long amount);
 
     void voidAuthorization(String acquirerReference);
+
+    void refund(String acquirerReference, long amount, String refundId);
 }

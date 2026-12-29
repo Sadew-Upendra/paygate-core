@@ -23,6 +23,14 @@ spring:
           uri: ${TOKEN_VAULT_URL:http://localhost:8083}
           predicates:
             - Path=/v1/tokens/**
+        - id: ledger-service-balance
+          uri: ${LEDGER_SERVICE_URL:http://localhost:8085}
+          predicates:
+            - Path=/v1/ledger/**
+        - id: ledger-service-settlements
+          uri: ${LEDGER_SERVICE_URL:http://localhost:8085}
+          predicates:
+            - Path=/v1/settlements/**
 
 paygate:
   security:
