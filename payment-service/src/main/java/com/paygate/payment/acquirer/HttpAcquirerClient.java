@@ -5,6 +5,7 @@ import com.paygate.common.contract.AuthorizeRequest;
 import com.paygate.common.contract.AuthorizeResponse;
 import com.paygate.common.contract.CaptureRequest;
 import com.paygate.common.contract.VoidRequest;
+import com.paygate.common.contract.RefundRequest;
 import com.paygate.payment.config.AcquirerProperties;
 import com.paygate.payment.config.SecurityProperties;
 import org.slf4j.Logger;
@@ -70,6 +71,13 @@ public class HttpAcquirerClient implements AcquirerClient {
     public void voidAuthorization(String acquirerReference) {
         withRetry("void", () -> client.post().uri("/internal/acquirer/void")
                 .body(new VoidRequest(acquirerReference))
+                .retrieve().toBodilessEntity());
+    }
+
+    @Override
+    public void refund(String acquirerReference, long amount, String refundId) {
+        withRetry("refund", () -> client.post().uri("/internal/acquirer/refund")
+                .body(new RefundRequest(acquirerReference, amount, refundId))
                 .retrieve().toBodilessEntity());
     }
 

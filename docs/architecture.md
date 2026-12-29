@@ -95,3 +95,33 @@ stateDiagram-v2
     VOIDING --> VOIDED
     VOIDING --> AUTHORIZED: acquirer failed
 ```
+
+## ledger-service (port 8085, internal)
+PostgreSQL `paygate_ledger`. Double-entry, append-only.
+
+| Event | Debit | Credit |
+|---|---|---|
+| Capture A, fee F | ACQUIRER_RECEIVABLE A | MERCHANT_PAYABLE A-F, PLATFORM_FEE_REVENUE F |
+| Refund R | MERCHANT_PAYABLE R | ACQUIRER_RECEIVABLE R |
+
+The database rejects unbalanced entries (deferred constraint trigger) and any UPDATE/DELETE on journal tables.
+
+## Transactional outbox
+
+```mermaid
+sequenceDiagram
+    participant P as payment-service
+    participant DB as payments DB
+    participant O as OutboxPublisher
+    participant L as ledger-service
+    P->>DB: tx: payment -> CAPTURED + outbox row
+    O->>DB: claim batch (SKIP LOCKED, lease)
+    O->>L: POST /internal/ledger/post (reference = capture:<id>)
+    L-->>O: 200 (idempotent)
+    O->>DB: mark SENT
+```
+
+If the ledger is down, events wait and retry with backoff (max 20 attempts, then DEAD). Phase 5 adds webhook delivery on the same table.
+
+## Payment states (Phase 4)
+`CAPTURED -> PARTIALLY_REFUNDED -> REFUNDED` (partial refunds can repeat).

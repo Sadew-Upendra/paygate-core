@@ -5,6 +5,7 @@ import com.paygate.payment.acquirer.AcquirerResult;
 import com.paygate.payment.acquirer.AcquirerUnavailableException;
 import com.paygate.payment.domain.*;
 import com.paygate.payment.error.ApiException;
+import com.paygate.payment.outbox.OutboxService;
 import com.paygate.payment.repository.PaymentEventRepository;
 import com.paygate.payment.repository.PaymentRepository;
 import com.paygate.payment.web.dto.Dtos.CreatePaymentRequest;
@@ -38,6 +39,7 @@ public class PaymentService {
     private final PaymentEventRepository events;
     private final AcquirerClient acquirer;
     private final TransactionTemplate tx;
+    private final OutboxService outbox;
 
     public Payment create(UUID merchantId, String idempotencyKey, CreatePaymentRequest req) {
         String currency = req.currency().toUpperCase();
@@ -169,6 +171,9 @@ public class PaymentService {
             PaymentStatus from = p.getStatus();
             p.moveTo(done);
             record(p, from, verb);
+            if (op == Op.CAPTURE) {
+                outbox.enqueueCapture(p);
+            }
             return p;
         });
     }

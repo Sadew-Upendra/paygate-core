@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0] - Unreleased
+### Added
+- ledger-service: double-entry append-only ledger, balance and entries API, settlement reports (JSON and CSV)
+- Refunds (full and partial) with reservation against the refundable amount
+- Transactional outbox in payment-service delivering capture and refund events to the ledger
+- PARTIALLY_REFUNDED and REFUNDED payment statuses
+
 ## [0.3.0] - 2026-12-25
 ### Added
 - token-vault: card tokenization, AES-256-GCM envelope encryption, test-card allowlist

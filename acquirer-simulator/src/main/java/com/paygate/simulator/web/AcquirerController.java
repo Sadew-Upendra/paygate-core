@@ -4,6 +4,7 @@ import com.paygate.common.contract.AuthorizeRequest;
 import com.paygate.common.contract.AuthorizeResponse;
 import com.paygate.common.contract.CaptureRequest;
 import com.paygate.common.contract.VoidRequest;
+import com.paygate.common.contract.RefundRequest;
 import com.paygate.simulator.error.ApiException;
 import com.paygate.simulator.service.AcquirerSimulator;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -42,6 +43,15 @@ public class AcquirerController {
     public Ack voidAuthorization(@RequestBody VoidRequest request) {
         requireReference(request.reference());
         return new Ack(request.reference(), "voided");
+    }
+
+    @PostMapping("/refund")
+    public Ack refund(@RequestBody RefundRequest request) {
+        requireReference(request.reference());
+        if (request.amount() <= 0) {
+            throw ApiException.badRequest("invalid_request", "A positive amount is required.");
+        }
+        return new Ack(request.reference(), "refunded");
     }
 
     private void requireReference(String reference) {

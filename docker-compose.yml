@@ -94,6 +94,29 @@ services:
       retries: 10
       start_period: 30s
 
+  ledger-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: ledger-service
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: paygate_ledger
+      DB_USER: paygate
+      DB_PASSWORD: paygate
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://localhost:8085/actuator/health | grep -q UP" ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
+
   payment-service:
     build:
       context: .
@@ -109,6 +132,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       ACQUIRER_BASE_URL: http://acquirer-simulator:8084
+      LEDGER_BASE_URL: http://ledger-service:8085
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
     depends_on:
       postgres:
@@ -116,6 +140,8 @@ services:
       redis:
         condition: service_healthy
       acquirer-simulator:
+        condition: service_healthy
+      ledger-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep -q UP"]
@@ -134,6 +160,7 @@ services:
       MERCHANT_SERVICE_URL: http://merchant-service:8081
       PAYMENT_SERVICE_URL: http://payment-service:8082
       TOKEN_VAULT_URL: http://token-vault:8083
+      LEDGER_SERVICE_URL: http://ledger-service:8085
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
     ports:
       - "8080:8080"
@@ -143,6 +170,8 @@ services:
       payment-service:
         condition: service_healthy
       token-vault:
+        condition: service_healthy
+      ledger-service:
         condition: service_healthy
 
 volumes:
